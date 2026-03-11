@@ -1,5 +1,43 @@
 import api from './api'
 
+export const getAllCategories = async () => {
+  try {
+    // First, get the first page with a high limit to see total count
+    const firstPageResponse = await getCategories({ page: 1, limit: 100 })
+    
+    // If there's pagination and more pages, fetch all
+    if (firstPageResponse.pagination && firstPageResponse.pagination.pages > 1) {
+      const totalPages = firstPageResponse.pagination.pages
+      let allCategories = [...(firstPageResponse.data || [])]
+      
+      // Fetch remaining pages
+      for (let page = 2; page <= totalPages; page++) {
+        const pageResponse = await getCategories({ page, limit: 100 })
+        if (pageResponse.data && Array.isArray(pageResponse.data)) {
+          allCategories = [...allCategories, ...pageResponse.data]
+        }
+      }
+      
+      return {
+        data: allCategories,
+        pagination: {
+          total: allCategories.length,
+          pages: 1,
+          page: 1,
+          limit: allCategories.length
+        }
+      }
+    }
+    
+    // If only one page, return as is
+    return firstPageResponse
+  } catch (error) {
+    console.error('Error fetching all categories:', error)
+    throw error
+  }
+}
+
+// Keep your existing functions as they are
 export const getCategories = async (params = {}) => {
   try {
     const response = await api.get('/categories', { params })
