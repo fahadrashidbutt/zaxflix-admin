@@ -23,37 +23,42 @@ export const useMovies = (initialFilters = {}) => {
     setLoading(true)
     setError(null)
     try {
-      // getMovies returns full API response: { success, message, data: { movies, stats }, pagination }
       const response = await getMovies({
         page: pagination.page,
         limit: pagination.limit,
         ...filters,
       })
 
-      // response.data.movies is the movies array
-      setMovies(response.data?.movies || [])
+      console.log('Fetch movies response:', response)
 
-      // response.data.stats has totalMovies, activeMovies, inactiveMovies
-      setStats(response.data?.stats || {
-        totalMovies: 0,
-        activeMovies: 0,
-        inactiveMovies: 0,
-      })
+      if (response.data) {
+        setMovies(response.data?.movies || [])
+        setStats(response.data?.stats || {
+          totalMovies: 0,
+          activeMovies: 0,
+          inactiveMovies: 0,
+        })
+      } else if (response.movies) {
+        setMovies(response.movies || [])
+        setStats(response.stats || {
+          totalMovies: 0,
+          activeMovies: 0,
+          inactiveMovies: 0,
+        })
+      } else if (Array.isArray(response)) {
+        setMovies(response)
+      }
 
-      // response.pagination has page/limit/total/pages
       if (response.pagination) {
         setPagination(response.pagination)
-      } else {
-        setPagination(prev => ({
-          ...prev,
-          total: response.data?.movies?.length || 0,
-          pages: 1,
-        }))
+      } else if (response.data?.pagination) {
+        setPagination(response.data.pagination)
       }
     } catch (err) {
       const msg = err.response?.data?.message || err.message || 'Failed to fetch movies'
       setError(msg)
       toast.error(msg)
+      console.error('Fetch movies error:', err)
     } finally {
       setLoading(false)
     }
@@ -65,37 +70,111 @@ export const useMovies = (initialFilters = {}) => {
 
   const addMovie = async (formData) => {
     try {
-      const newMovie = await createMovie(formData)
-      toast.success('Movie created successfully')
-      await fetchMovies()
-      return { success: true, data: newMovie }
+      // Log what's in the FormData before sending
+      console.log('========== ADD MOVIE HOOK ==========');
+      console.log('FormData received in hook:');
+      for (let pair of formData.entries()) {
+        console.log(`${pair[0]}: ${pair[1]}`);
+      }
+      console.log('=====================================');
+
+      // Check if title exists in FormData
+      const title = formData.get('title')
+      if (!title) {
+        console.error('CRITICAL: Title is missing from FormData in hook!');
+        toast.error('Title is missing from form data')
+        return { success: false, error: 'Title is missing' }
+      }
+
+      const response = await createMovie(formData)
+      console.log('Add movie response:', response)
+      
+      if (response?.success) {
+        toast.success('Movie created successfully')
+        await fetchMovies()
+        return { success: true, data: response.data }
+      } else {
+        const errorMsg = response?.message || 'Failed to create movie'
+        toast.error(errorMsg)
+        return { success: false, error: errorMsg }
+      }
     } catch (err) {
+      console.error('Add movie error:', err)
       const errorMessage = err.response?.data?.message || err.message || 'Failed to create movie'
-      toast.error(errorMessage)
+      
+      if (err.response?.data?.errors) {
+        err.response.data.errors.forEach(error => {
+          toast.error(`${error.field}: ${error.message}`)
+        })
+      } else {
+        toast.error(errorMessage)
+      }
+      
       return { success: false, error: errorMessage }
     }
   }
 
   const editMovie = async (id, formData) => {
     try {
-      const updatedMovie = await updateMovie(id, formData)
-      toast.success('Movie updated successfully')
-      await fetchMovies()
-      return { success: true, data: updatedMovie }
+      // Log what's in the FormData before sending
+      console.log('========== EDIT MOVIE HOOK ==========');
+      console.log('FormData received in hook:');
+      for (let pair of formData.entries()) {
+        console.log(`${pair[0]}: ${pair[1]}`);
+      }
+      console.log('======================================');
+
+      // Check if title exists in FormData
+      const title = formData.get('title')
+      if (!title) {
+        console.error('CRITICAL: Title is missing from FormData in hook!');
+        toast.error('Title is missing from form data')
+        return { success: false, error: 'Title is missing' }
+      }
+
+      const response = await updateMovie(id, formData)
+      console.log('Edit movie response:', response)
+      
+      if (response?.success) {
+        toast.success('Movie updated successfully')
+        await fetchMovies()
+        return { success: true, data: response.data }
+      } else {
+        const errorMsg = response?.message || 'Failed to update movie'
+        toast.error(errorMsg)
+        return { success: false, error: errorMsg }
+      }
     } catch (err) {
+      console.error('Edit movie error:', err)
       const errorMessage = err.response?.data?.message || err.message || 'Failed to update movie'
-      toast.error(errorMessage)
+      
+      if (err.response?.data?.errors) {
+        err.response.data.errors.forEach(error => {
+          toast.error(`${error.field}: ${error.message}`)
+        })
+      } else {
+        toast.error(errorMessage)
+      }
+      
       return { success: false, error: errorMessage }
     }
   }
 
   const removeMovie = async (id) => {
     try {
-      await deleteMovie(id)
-      toast.success('Movie deleted successfully')
-      await fetchMovies()
-      return { success: true }
+      const response = await deleteMovie(id)
+      
+      if (response?.success) {
+        toast.success('Movie deleted successfully')
+        await fetchMovies()
+        return { success: true }
+      } else {
+        const errorMsg = response?.message || 'Failed to delete movie'
+        toast.error(errorMsg)
+        return { success: false, error: errorMsg }
+      }
     } catch (err) {
+      console.error('Remove movie error:', err)
       const errorMessage = err.response?.data?.message || err.message || 'Failed to delete movie'
       toast.error(errorMessage)
       return { success: false, error: errorMessage }

@@ -3,7 +3,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import { getMovies } from '@/services/movies'
-import { getAllCategories } from '@/services/categories' // Changed import
+import { getAllCategories } from '@/services/categories'
 import MovieTable from '@/components/movies/MovieTable'
 import Button from '@/components/ui/Button'
 import Card from '@/components/ui/Card'
@@ -22,7 +22,8 @@ export default function MoviesPage() {
   const [filters, setFilters] = useState({
     category: '',
     categoryName: '',
-    status: ''
+    status: '',
+    search: '' // Added search filter
   })
   const [pagination, setPagination] = useState({
     page: 1,
@@ -43,7 +44,7 @@ export default function MoviesPage() {
 
   useEffect(() => {
     fetchMovies()
-  }, [pagination.page, filters.category, filters.status])
+  }, [pagination.page, filters.category, filters.status, filters.search])
 
   // Filter categories based on search
   useEffect(() => {
@@ -68,14 +69,22 @@ export default function MoviesPage() {
     return () => document.removeEventListener('mousedown', handleClickOutside)
   }, [])
 
+  // Debounce search input
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      if (filters.search !== undefined) {
+        setPagination({ ...pagination, page: 1 })
+      }
+    }, 500)
+    return () => clearTimeout(timer)
+  }, [filters.search])
+
   const fetchAllCategories = async () => {
     setCategoriesLoading(true)
     try {
-      // Use the new getAllCategories function that fetches all pages
       const response = await getAllCategories()
       console.log('All Categories Response:', response)
       
-      // Extract categories data from the response
       let categoriesData = []
       if (response.data && Array.isArray(response.data)) {
         categoriesData = response.data
@@ -85,7 +94,6 @@ export default function MoviesPage() {
         categoriesData = response
       }
       
-      // Sort categories alphabetically for better UX
       categoriesData.sort((a, b) => a.name.localeCompare(b.name))
       
       setCategories(categoriesData)
@@ -93,7 +101,6 @@ export default function MoviesPage() {
       console.log('All categories loaded successfully:', categoriesData.length)
     } catch (error) {
       console.error('Error fetching all categories:', error)
-      // Fallback to regular getCategories if getAllCategories fails
       try {
         const fallbackResponse = await getCategories({ limit: 100 })
         if (fallbackResponse.data && Array.isArray(fallbackResponse.data)) {
@@ -115,12 +122,12 @@ export default function MoviesPage() {
         page: pagination.page, 
         limit: pagination.limit,
         category: filters.category,
-        status: filters.status
+        status: filters.status,
+        search: filters.search || undefined
       })
       
       console.log('Movies API Response:', response)
       
-      // Handle different possible response structures for movies
       let moviesData = []
       let statsData = {
         totalMovies: 0,
@@ -150,7 +157,6 @@ export default function MoviesPage() {
       setMovies(moviesData)
       setStats(statsData)
       
-      // Handle pagination
       if (response.pagination) {
         paginationData = response.pagination
       } else if (response.data && response.data.pagination) {
@@ -173,6 +179,13 @@ export default function MoviesPage() {
     setPagination({ ...pagination, page: 1 })
   }
 
+  const handleSearchChange = (e) => {
+    setFilters({
+      ...filters,
+      search: e.target.value
+    })
+  }
+
   const handleCategorySelect = (categoryId, categoryName) => {
     setFilters({
       ...filters,
@@ -193,11 +206,19 @@ export default function MoviesPage() {
     setCategorySearch('')
   }
 
+  const clearSearch = () => {
+    setFilters({
+      ...filters,
+      search: ''
+    })
+  }
+
   const clearFilters = () => {
     setFilters({
       category: '',
       categoryName: '',
-      status: ''
+      status: '',
+      search: ''
     })
     setCategorySearch('')
   }
@@ -253,7 +274,7 @@ export default function MoviesPage() {
         <div className="flex items-center space-x-4 mb-4">
           <FiFilter className="w-5 h-5 text-gray-400" />
           <h2 className="text-lg font-semibold text-white">Filters</h2>
-          {(filters.category || filters.status) && (
+          {(filters.category || filters.status || filters.search) && (
             <Button
               variant="ghost"
               size="sm"
@@ -264,6 +285,27 @@ export default function MoviesPage() {
             </Button>
           )}
         </div>
+        
+        {/* Search Bar */}
+        <div className="mb-4">
+          <div className="relative">
+            <FiSearch className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 w-5 h-5" />
+            <input
+              type="text"
+              placeholder="Search movies by title..."
+              value={filters.search || ''}
+              onChange={handleSearchChange}
+              className="w-full pl-10 pr-10 py-2 bg-dark-200 border border-dark-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-600 text-white placeholder-gray-500"
+            />
+            {filters.search && (
+              <FiX
+                className="absolute right-3 top-1/2 transform -translate-y-1/2 text-gray-400 hover:text-white cursor-pointer w-5 h-5"
+                onClick={clearSearch}
+              />
+            )}
+          </div>
+        </div>
+
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {/* Category Filter with Search */}
           <div className="relative" ref={categoryDropdownRef}>
@@ -296,7 +338,6 @@ export default function MoviesPage() {
             {/* Category Dropdown */}
             {isCategoryDropdownOpen && !categoriesLoading && (
               <div className="absolute z-10 w-full mt-1 bg-dark-200 border border-dark-300 rounded-lg shadow-lg">
-                {/* Search Input */}
                 <div className="p-2 border-b border-dark-300">
                   <div className="relative">
                     <FiSearch className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 w-4 h-4" />
@@ -311,9 +352,7 @@ export default function MoviesPage() {
                   </div>
                 </div>
                 
-                {/* Categories List */}
                 <div className="max-h-60 overflow-y-auto">
-                  {/* All Categories Option */}
                   <div
                     onClick={() => handleCategorySelect('', '')}
                     className={`px-4 py-2 cursor-pointer hover:bg-dark-100 ${!filters.category ? 'bg-primary-600 bg-opacity-20 text-primary-500' : 'text-gray-300'}`}
@@ -321,7 +360,6 @@ export default function MoviesPage() {
                     All Categories
                   </div>
                   
-                  {/* Category Options */}
                   {filteredCategories.length > 0 ? (
                     filteredCategories.map((category) => (
                       <div
@@ -344,14 +382,12 @@ export default function MoviesPage() {
                   )}
                 </div>
                 
-                {/* Categories Count */}
                 <div className="px-4 py-2 border-t border-dark-300 text-xs text-gray-500">
                   Showing {filteredCategories.length} of {categories.length} categories
                 </div>
               </div>
             )}
             
-            {/* Loading State */}
             {categoriesLoading && (
               <div className="absolute z-10 w-full mt-1 bg-dark-200 border border-dark-300 rounded-lg p-4 text-center">
                 <div className="inline-block animate-spin rounded-full h-6 w-6 border-t-2 border-b-2 border-primary-600"></div>
@@ -379,9 +415,18 @@ export default function MoviesPage() {
         </div>
 
         {/* Active Filters Display */}
-        {(filters.category || filters.status) && (
+        {(filters.category || filters.status || filters.search) && (
           <div className="mt-4 flex flex-wrap gap-2">
             <span className="text-sm text-gray-400 mr-2">Active filters:</span>
+            {filters.search && (
+              <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-medium bg-primary-600 bg-opacity-20 text-primary-500 border border-primary-600 border-opacity-30">
+                Search: "{filters.search}"
+                <FiX
+                  className="ml-2 w-3 h-3 cursor-pointer hover:text-white"
+                  onClick={clearSearch}
+                />
+              </span>
+            )}
             {filters.category && (
               <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-medium bg-primary-600 bg-opacity-20 text-primary-500 border border-primary-600 border-opacity-30">
                 Category: {getSelectedCategoryName()}

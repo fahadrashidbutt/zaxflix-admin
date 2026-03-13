@@ -4,12 +4,14 @@ import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { useForm } from 'react-hook-form'
 import Button from '@/components/ui/Button'
-import { createMovie, updateMovie, getMovieById } from '@/services/movies'
+import { getMovieById } from '@/services/movies'
 import { getCategories } from '@/services/categories'
+import { useMovies } from '@/hooks/useMovies'
 import toast from 'react-hot-toast'
 
 const MovieForm = ({ movieId }) => {
   const router = useRouter()
+  const { addMovie, editMovie } = useMovies()
   const [loading, setLoading] = useState(false)
   const [categories, setCategories] = useState([])
   const [thumbnailPreview, setThumbnailPreview] = useState(null)
@@ -20,8 +22,11 @@ const MovieForm = ({ movieId }) => {
     handleSubmit,
     formState: { errors },
     reset,
+    setValue,
+    getValues,
   } = useForm({
     defaultValues: {
+      title: '',
       movieLink: '',
       category: '',
       status: 'active',
@@ -46,17 +51,25 @@ const MovieForm = ({ movieId }) => {
 
   const fetchMovie = async () => {
     try {
+      setLoading(true)
       const data = await getMovieById(movieId)
+      console.log('Fetched movie data:', data)
+      
+      // Make sure we set all fields
       reset({
+        title: data.title || '',
         movieLink: data.movieLink || '',
         category: data.category?._id || data.category || '',
         status: data.status || 'active',
       })
+      
       if (data.thumbnail?.url) {
         setThumbnailPreview(data.thumbnail.url)
       }
     } catch (error) {
       toast.error('Failed to load movie')
+    } finally {
+      setLoading(false)
     }
   }
 
@@ -69,6 +82,26 @@ const MovieForm = ({ movieId }) => {
   }
 
   const onSubmit = async (data) => {
+    console.log('========== FORM SUBMISSION ==========');
+    console.log('Form data from react-hook-form:', data);
+    console.log('Movie ID:', movieId);
+    console.log('Title value:', data.title);
+    console.log('Title type:', typeof data.title);
+    console.log('Title trimmed:', data.title?.trim());
+    console.log('======================================');
+
+    // Validate title
+    if (!data.title || data.title.trim() === '') {
+      toast.error('Movie title is required')
+      return
+    }
+
+    // Validate category
+    if (!data.category) {
+      toast.error('Category is required')
+      return
+    }
+
     // Validate thumbnail on create
     if (!movieId && !thumbnailFile) {
       toast.error('Thumbnail is required')
@@ -77,8 +110,11 @@ const MovieForm = ({ movieId }) => {
 
     setLoading(true)
 
+    // Create FormData and append ALL fields
     const formData = new FormData()
-    // FIX: trim and append movieLink — always send it even if empty
+    
+    // CRITICAL: Make sure title is appended with the correct field name
+    formData.append('title', data.title.trim())
     formData.append('movieLink', data.movieLink?.trim() || '')
     formData.append('category', data.category)
     formData.append('status', data.status)
@@ -87,19 +123,34 @@ const MovieForm = ({ movieId }) => {
       formData.append('thumbnail', thumbnailFile)
     }
 
+    // Debug: Log ALL FormData contents before sending
+    console.log('========== FORMDATA CONTENTS ==========');
+    for (let pair of formData.entries()) {
+      console.log(`${pair[0]}:`, pair[1]);
+    }
+    console.log('=======================================');
+
     try {
+      let result
       if (movieId) {
-        await updateMovie(movieId, formData)
-        toast.success('Movie updated successfully')
+        console.log('Calling editMovie with ID:', movieId);
+        result = await editMovie(movieId, formData)
+        console.log('Edit movie result:', result)
       } else {
-        await createMovie(formData)
-        toast.success('Movie created successfully')
+        console.log('Calling addMovie');
+        result = await addMovie(formData)
+        console.log('Add movie result:', result)
       }
-      router.push('/movies')
-      router.refresh()
+      
+      if (result?.success) {
+        toast.success(movieId ? 'Movie updated successfully' : 'Movie created successfully')
+        // Redirect after successful operation
+        router.push('/movies')
+        router.refresh()
+      }
     } catch (error) {
-      const message = error.response?.data?.message || error.message || 'Operation failed'
-      toast.error(message)
+      console.error('Error in form submission:', error)
+      toast.error('Failed to save movie')
     } finally {
       setLoading(false)
     }
@@ -115,15 +166,42 @@ const MovieForm = ({ movieId }) => {
 
   return (
     <form onSubmit={handleSubmit(onSubmit)} className="space-y-6">
-
-      {/* Movie Link — plain <input> to avoid custom Input ref-forwarding issues */}
+      {/* Title Field - CRITICAL */}
       <div>
-        <label className="block text-sm font-medium text-gray-300 mb-2">
+        <label htmlFor="title" className="block text-sm font-medium text-gray-300 mb-2">
+          Movie Title <span className="text-red-400">*</span>
+        </label>
+        <input
+          id="title"
+          {...register('title', { 
+            required: 'Movie title is required',
+            minLength: {
+              value: 2,
+              message: 'Title must be at least 2 characters'
+            },
+            maxLength: {
+              value: 200,
+              message: 'Title must be less than 200 characters'
+            }
+          })}
+          type="text"
+          placeholder="Enter movie title"
+          className="w-full px-4 py-2 bg-dark-200 border border-dark-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-600 text-white placeholder-gray-500"
+        />
+        {errors.title && (
+          <p className="mt-1 text-sm text-red-400">{errors.title.message}</p>
+        )}
+      </div>
+
+      {/* Movie Link */}
+      <div>
+        <label htmlFor="movieLink" className="block text-sm font-medium text-gray-300 mb-2">
           Movie Link
         </label>
         <input
+          id="movieLink"
           {...register('movieLink')}
-          type="text"
+          type="url"
           placeholder="Enter movie URL"
           className="w-full px-4 py-2 bg-dark-200 border border-dark-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-600 text-white placeholder-gray-500"
         />
@@ -134,10 +212,11 @@ const MovieForm = ({ movieId }) => {
 
       {/* Category */}
       <div>
-        <label className="block text-sm font-medium text-gray-300 mb-2">
+        <label htmlFor="category" className="block text-sm font-medium text-gray-300 mb-2">
           Category <span className="text-red-400">*</span>
         </label>
         <select
+          id="category"
           {...register('category', { required: 'Category is required' })}
           className="w-full px-4 py-2 bg-dark-200 border border-dark-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-600 text-white"
         >
@@ -155,10 +234,11 @@ const MovieForm = ({ movieId }) => {
 
       {/* Thumbnail */}
       <div>
-        <label className="block text-sm font-medium text-gray-300 mb-2">
+        <label htmlFor="thumbnail" className="block text-sm font-medium text-gray-300 mb-2">
           Thumbnail {!movieId && <span className="text-red-400">*</span>}
         </label>
         <input
+          id="thumbnail"
           type="file"
           accept="image/*"
           onChange={handleThumbnailChange}
@@ -177,10 +257,11 @@ const MovieForm = ({ movieId }) => {
 
       {/* Status */}
       <div>
-        <label className="block text-sm font-medium text-gray-300 mb-2">
+        <label htmlFor="status" className="block text-sm font-medium text-gray-300 mb-2">
           Status
         </label>
         <select
+          id="status"
           {...register('status')}
           className="w-full px-4 py-2 bg-dark-200 border border-dark-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-600 text-white"
         >
