@@ -14,6 +14,30 @@ const MovieTable = ({ movies, onDelete }) => {
   const [selectedMovies, setSelectedMovies] = useState([])
   const [bulkDeleteLoading, setBulkDeleteLoading] = useState(false)
 
+  // Handle individual movie deletion
+  const handleDelete = async (movieId) => {
+    if (!confirm('Are you sure you want to delete this movie?')) return
+
+    setDeleteLoading(movieId)
+    try {
+      await deleteMovie(movieId)
+      toast.success('Movie deleted successfully')
+      
+      // Remove from selected movies if it was selected
+      setSelectedMovies(prev => prev.filter(id => id !== movieId))
+      
+      // Call the onDelete callback to refresh the movie list
+      if (onDelete) {
+        onDelete()
+      }
+    } catch (error) {
+      console.error('Failed to delete movie:', error)
+      toast.error('Failed to delete movie')
+    } finally {
+      setDeleteLoading(null)
+    }
+  }
+
   // Handle individual checkbox selection
   const handleSelectMovie = (movieId) => {
     setSelectedMovies(prev => {
@@ -71,7 +95,9 @@ const MovieTable = ({ movies, onDelete }) => {
     // Show result message
     if (successCount > 0) {
       toast.success(`Successfully deleted ${successCount} movie${successCount > 1 ? 's' : ''}`)
-      onDelete?.()
+      if (onDelete) {
+        onDelete()
+      }
     }
     
     if (errorCount > 0) {
